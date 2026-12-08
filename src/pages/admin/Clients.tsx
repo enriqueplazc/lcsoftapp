@@ -1,13 +1,19 @@
 // src/pages/admin/Clients.tsx
 import { useEffect, useState } from "react";
-import { PencilIcon, TrashIcon, PlusIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
-import { getAllClients, deleteClient, updateClient, type Client } from "../../api/clients";
+import {
+  PencilIcon, TrashIcon, PlusIcon, EyeIcon, EyeSlashIcon,
+  ChevronUpIcon, ChevronDownIcon, Bars3Icon,
+} from "@heroicons/react/24/outline";
+import { getAllClients, deleteClient, updateClient, reorderClients, type Client } from "../../api/clients";
 
 export default function ClientsAdmin() {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [overId, setOverId] = useState<number | null>(null);
 
   useEffect(() => {
     loadClients();
@@ -43,6 +49,48 @@ export default function ClientsAdmin() {
     } catch (err: any) {
       alert("Error al eliminar: " + err.message);
     }
+  }
+
+  /** Guarda un nuevo orden (lista completa, incluidos inactivos). */
+  async function saveOrder(next: Client[]) {
+    const previous = clients;
+    setClients(next.map((c, i) => ({ ...c, order_index: i + 1 })));
+    setSavingOrder(true);
+    try {
+      await reorderClients(next.map((c) => c.id));
+    } catch (err: any) {
+      setClients(previous);
+      alert("No se pudo guardar el orden: " + err.message);
+    } finally {
+      setSavingOrder(false);
+    }
+  }
+
+  /** Sube (-1) o baja (+1) un cliente respecto al vecino visible. */
+  function move(id: number, dir: -1 | 1) {
+    const visible = filteredClients;
+    const pos = visible.findIndex((c) => c.id === id);
+    const neighbor = visible[pos + dir];
+    if (!neighbor) return;
+    const next = [...clients];
+    const a = next.findIndex((c) => c.id === id);
+    const b = next.findIndex((c) => c.id === neighbor.id);
+    [next[a], next[b]] = [next[b], next[a]];
+    saveOrder(next);
+  }
+
+  /** Arrastrar y soltar: coloca el cliente arrastrado en el lugar del destino. */
+  function dropOn(targetId: number) {
+    const fromId = dragId;
+    setDragId(null);
+    setOverId(null);
+    if (fromId == null || fromId === targetId) return;
+    const next = [...clients];
+    const from = next.findIndex((c) => c.id === fromId);
+    const [item] = next.splice(from, 1);
+    const to = next.findIndex((c) => c.id === targetId);
+    next.splice(from <= to ? to + 1 : to, 0, item);
+    saveOrder(next);
   }
 
   const filteredClients = showInactive 
@@ -98,6 +146,7 @@ export default function ClientsAdmin() {
         <div className="text-sm text-gray-500">
           Total: {filteredClients.length} cliente(s)
         </div>
+        {savingOrder && <div className="text-sm text-blue-600">Guardando orden...</div>}
       </div>
 
       {/* Tabla */}
@@ -105,8 +154,8 @@ export default function ClientsAdmin() {
         <table className="w-full">
           <thead className="bg-gray-50 border-b">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                #
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                Orden
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                 Logo
@@ -133,10 +182,58 @@ export default function ClientsAdmin() {
                 </td>
               </tr>
             ) : (
-              filteredClients.map((client) => (
-                <tr key={client.id} className="hover:bg-gray-50 transition">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {client.order_index}
+              filteredClients.map((client, i) => (
+                <tr
+                  key={client.id}
+                  draggable={!savingOrder}
+                  onDragStart={(e) => {
+                    setDragId(client.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (overId !== client.id) setOverId(client.id);
+                  }}
+                  onDragLeave={() => setOverId((o) => (o === client.id ? null : o))}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    dropOn(client.id);
+                  }}
+                  onDragEnd={() => {
+                    setDragId(null);
+                    setOverId(null);
+                  }}
+                  className={`transition ${
+                    dragId === client.id ? "opacity-40" : "hover:bg-gray-50"
+                  } ${overId === client.id && dragId !== client.id ? "bg-blue-50 outline outline-2 outline-blue-300" : ""}`}
+                >
+                  <td className="px-4 py-4 whitespace-nowrap">
+                    <div className="flex items-center gap-2">
+                      <Bars3Icon className="w-5 h-5 cursor-grab text-gray-400" title="Arrastra para mover" />
+                      <span className="w-5 text-center text-sm text-gray-500">{i + 1}</span>
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          onClick={() => move(client.id, -1)}
+                          disabled={i === 0 || savingOrder}
+                          className="rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-25 disabled:hover:bg-transparent"
+                          title="Subir"
+                          aria-label={`Subir ${client.name}`}
+                        >
+                          <ChevronUpIcon className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => move(client.id, 1)}
+                          disabled={i === filteredClients.length - 1 || savingOrder}
+                          className="rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-25 disabled:hover:bg-transparent"
+                          title="Bajar"
+                          aria-label={`Bajar ${client.name}`}
+                        >
+                          <ChevronDownIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center overflow-hidden">
@@ -216,7 +313,8 @@ export default function ClientsAdmin() {
         <h3 className="font-semibold text-blue-900 mb-2">💡 Información</h3>
         <ul className="text-sm text-blue-800 space-y-1">
           <li>• Los clientes activos aparecen en la sección "Nuestros clientes" del sitio público</li>
-          <li>• Puedes reordenar los clientes editando el campo "Orden"</li>
+          <li>• Cambia el orden con las flechas ↑ ↓ o arrastrando la fila (≡). Se guarda solo y es el orden del carrusel</li>
+          <li>• Los clientes nuevos se agregan al final</li>
           <li>• Los logos se guardan en Supabase Storage</li>
           <li>• Eliminar un cliente solo lo marca como inactivo (soft delete)</li>
         </ul>

@@ -1,42 +1,55 @@
-// src/pages/Contacto.tsx
-import { useState, useEffect } from "react";
+// src/pages/Contact.tsx: página de contacto con el diseño claro de la portada (dic-2026).
+// Mantiene el envío por la Edge Function send-contact con reCAPTCHA v3 (acción submit_contact).
+import { useEffect, useMemo, useState } from "react";
 import { useSeo } from "../hooks/use-seo";
-import { motion } from "framer-motion";
-import { Clock, Mail, MessageCircle, Phone, ShieldCheck, CheckCircle2 } from "lucide-react";
-import { SiteHeader } from "../sections/Landing/SiteHeader";
-import { SiteFooter } from "../sections/Landing/SiteFooter";
-import { WhatsAppFloat } from "../sections/Landing/WhatsAppFloat";
-import { Container, Eyebrow, GradientText } from "../sections/Landing/ui";
 import { SITE, whatsappLink } from "../content/site";
+import { Nav, Footer, Arrow, useKitScripts } from "./Home";
 
-const inputCls =
-  "w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white placeholder-slate-500 transition focus:border-[#5DADC6]/60 focus:outline-none focus:ring-2 focus:ring-[#5DADC6]/30";
-const labelCls = "mb-2 block text-sm font-medium text-slate-300";
-
-// Declaración global para reCAPTCHA
 declare global {
   interface Window {
     grecaptcha: any;
   }
 }
 
+const TOPICS = [
+  { id: "demostracion", label: "Demo de TDIPLAN", d: "M4 5h16v11H4zM9 20h6M12 16v4" },
+  { id: "informacion", label: "Productos y servicios", d: "M12 8h.01M11 12h1v5h1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
+  { id: "cotizacion", label: "Software a medida", d: "M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" },
+  { id: "soporte", label: "Soporte técnico", d: "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H5a1 1 0 0 1-1-1zM20 14h-3v5h2a1 1 0 0 0 1-1z" },
+  { id: "otro", label: "Otro", d: "M5 12h.01M12 12h.01M19 12h.01" },
+];
+
+const Ic = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);
+const Tick = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
+/** ¿Estamos en horario de atención ahora mismo? (hora de Lima) */
+function useOpenNow() {
+  return useMemo(() => {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Lima" }));
+    const day = now.getDay(), h = now.getHours() + now.getMinutes() / 60;
+    if (day >= 1 && day <= 5) return h >= 9 && h < 18;
+    if (day === 6) return h >= 9 && h < 11;
+    return false;
+  }, []);
+}
+
+const EMPTY = { tipo: "", nombre: "", email: "", telefono: "", empresa: "", mensaje: "" };
+type Field = keyof typeof EMPTY;
+
 export function Contacto() {
   useSeo("Contacto", "Contáctanos para una demo de TDIPLAN, outsourcing de planillas o desarrollo de software a medida.", "/contact");
-  const [formData, setFormData] = useState({
-    tipo: "",
-    nombre: "",
-    email: "",
-    telefono: "",
-    empresa: "",
-    mensaje: "",
-  });
-
+  useKitScripts();
+  const openNow = useOpenNow();
+  const [form, setForm] = useState(EMPTY);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recaptchaLoaded, setRecaptchaLoaded] = useState(false);
 
-  // Cargar script de reCAPTCHA
   useEffect(() => {
     const script = document.createElement("script");
     script.src = `https://www.google.com/recaptcha/api.js?render=${import.meta.env.VITE_RECAPTCHA_SITE_KEY}`;
@@ -44,270 +57,165 @@ export function Contacto() {
     script.defer = true;
     script.onload = () => setRecaptchaLoaded(true);
     document.head.appendChild(script);
-
     return () => {
-      document.head.removeChild(script);
+      if (document.head.contains(script)) document.head.removeChild(script);
     };
   }, []);
 
-  function handleChange(field: string, value: string) {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+  const valid: Record<Field, boolean> = {
+    tipo: !!form.tipo,
+    nombre: form.nombre.trim().length >= 3,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim()),
+    telefono: form.telefono.replace(/\D/g, "").length >= 9,
+    empresa: form.empresa.trim().length >= 2,
+    mensaje: form.mensaje.trim().length >= 10,
+  };
+  const progress = [valid.tipo, valid.nombre && valid.email, valid.mensaje];
+
+  function set(field: Field, value: string) {
+    setForm((p) => ({ ...p, [field]: value }));
     setError(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    
-    if (!recaptchaLoaded) {
-      setError("El sistema de seguridad aún está cargando. Por favor, espera un momento.");
-      return;
-    }
-
+    if (!valid.tipo) return setError("Elige el tipo de consulta.");
+    if (!valid.email) return setError("Revisa tu correo: parece incompleto.");
+    if (!recaptchaLoaded) return setError("El sistema de seguridad aún está cargando. Espera un momento.");
     setSending(true);
     setError(null);
-
     try {
-      // 1. Obtener token de reCAPTCHA
-      const token = await window.grecaptcha.execute(
-        import.meta.env.VITE_RECAPTCHA_SITE_KEY,
-        { action: "submit_contact" }
-      );
-
-      // 2. Enviar formulario con token al backend
-      const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-contact`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-          },
-          body: JSON.stringify({
-            tipo: formData.tipo,
-            nombre: formData.nombre,
-            email: formData.email,
-            telefono: formData.telefono,
-            empresa: formData.empresa,
-            mensaje: formData.mensaje,
-            captchaToken: token,
-          }),
-        }
-      );
-
+      const token = await window.grecaptcha.execute(import.meta.env.VITE_RECAPTCHA_SITE_KEY, { action: "submit_contact" });
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ ...form, captchaToken: token }),
+      });
       const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Error al enviar el mensaje");
-      }
-
-      // 3. Éxito
+      if (!response.ok) throw new Error(data.error || "Error al enviar el mensaje");
       setSent(true);
-      
-      // Reset después de 5 segundos
-      setTimeout(() => {
-        setSent(false);
-        setFormData({
-          tipo: "",
-          nombre: "",
-          email: "",
-          telefono: "",
-          empresa: "",
-          mensaje: "",
-        });
-      }, 5000);
-
+      setForm(EMPTY);
     } catch (err: any) {
       console.error("Error enviando formulario:", err);
-      setError(err.message || "Error al enviar el mensaje. Por favor, intenta de nuevo.");
+      setError(err.message || "No se pudo enviar el mensaje. Intenta de nuevo o escríbenos por WhatsApp.");
     } finally {
       setSending(false);
     }
   }
 
-  return (
-    <div className="landing min-h-screen bg-[#0b0d18] text-slate-200 antialiased">
-      <SiteHeader />
-      <main className="relative overflow-hidden pb-24 pt-32 sm:pt-40">
-        <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute left-1/2 top-[-10%] h-[460px] w-[860px] -translate-x-1/2 rounded-full bg-[#2E7FA0]/25 blur-[120px]" />
-        </div>
-
-        <Container className="relative">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="mx-auto flex max-w-2xl flex-col items-center gap-5 text-center"
-          >
-            <Eyebrow>Contacto</Eyebrow>
-            <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-              Conversemos sobre <GradientText>tu proyecto</GradientText>
-            </h1>
-            <p className="text-lg text-slate-400">
-              Agenda una demo de TDIPLAN, consulta por el outsourcing de planillas o cuéntanos qué software necesitas.
-            </p>
-          </motion.div>
-
-          <div className="mt-16 grid items-start gap-8 lg:grid-cols-[1fr_1.4fr]">
-            {/* Información de contacto */}
-            <motion.aside
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.1 }}
-              className="flex flex-col gap-4"
-            >
-              <a
-                href={whatsappLink()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex items-center gap-4 rounded-2xl border border-[#5DADC6]/30 bg-gradient-to-r from-[#14374a] to-[#111527] p-6 transition hover:border-[#5DADC6]/60"
-              >
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#25D366]/15">
-                  <MessageCircle className="h-6 w-6 text-[#25D366]" aria-hidden />
-                </span>
-                <span>
-                  <span className="block font-semibold text-white">Escríbenos por WhatsApp</span>
-                  <span className="text-sm text-slate-400">La forma más rápida de hablar con un asesor</span>
-                </span>
-              </a>
-
-              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-                <ul className="flex flex-col gap-6">
-                  <li className="flex items-start gap-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                      <Phone className="h-5 w-5 text-[#5DADC6]" aria-hidden />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">Teléfono</h2>
-                      <a href={`tel:${SITE.phoneE164}`} className="text-slate-400 hover:text-white">{SITE.phoneDisplay}</a>
-                    </div>
-                  </li>
-                  <li className="flex items-start gap-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                      <Mail className="h-5 w-5 text-[#5DADC6]" aria-hidden />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">Email de ventas</h2>
-                      <a href={`mailto:${SITE.salesEmail}`} className="text-slate-400 hover:text-white">{SITE.salesEmail}</a>
-                    </div>
-                  </li>
-                  <li className="flex items-start gap-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                      <Clock className="h-5 w-5 text-[#5DADC6]" aria-hidden />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">Horario de atención</h2>
-                      <p className="text-slate-400">
-                        Lunes a viernes: 9:00 a. m. – 6:00 p. m.
-                        <br />
-                        Sábados: 9:00 a. m. – 11:00 a. m.
-                      </p>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-
-              <p className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-sm text-slate-400">
-                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#5DADC6]" aria-hidden />
-                Tus datos solo se usan para responder tu consulta.
-              </p>
-            </motion.aside>
-
-            {/* Formulario */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 sm:p-10"
-            >
-              <h2 className="text-2xl font-semibold text-white">Envíanos un mensaje</h2>
-              <p className="mt-1 text-sm text-slate-400">Te respondemos lo antes posible.</p>
-
-              {sent ? (
-                <div className="mt-8 flex flex-col items-center gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-8 text-center">
-                  <CheckCircle2 className="h-12 w-12 text-emerald-300" aria-hidden />
-                  <h3 className="text-xl font-semibold text-white">¡Mensaje enviado!</h3>
-                  <p className="text-slate-300">Gracias por contactarnos. Te responderemos pronto.</p>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmit} className="mt-8 grid gap-5 sm:grid-cols-2">
-                  {error && (
-                    <div className="rounded-xl border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200 sm:col-span-2">
-                      {error}
-                    </div>
-                  )}
-
-                  <div className="sm:col-span-2">
-                    <label htmlFor="c-tipo" className={labelCls}>Tipo de consulta</label>
-                    <select
-                      id="c-tipo"
-                      value={formData.tipo}
-                      onChange={(e) => handleChange("tipo", e.target.value)}
-                      required
-                      className={inputCls}
-                    >
-                      <option value="" className="bg-[#101322]">Selecciona una opción</option>
-                      <option value="demostracion" className="bg-[#101322]">Demo de TDIPLAN</option>
-                      <option value="informacion" className="bg-[#101322]">Información de productos y servicios</option>
-                      <option value="cotizacion" className="bg-[#101322]">Software a medida</option>
-                      <option value="soporte" className="bg-[#101322]">Soporte técnico</option>
-                      <option value="otro" className="bg-[#101322]">Otro</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="c-nombre" className={labelCls}>Nombre completo</label>
-                    <input id="c-nombre" type="text" autoComplete="name" value={formData.nombre}
-                      onChange={(e) => handleChange("nombre", e.target.value)} required className={inputCls} placeholder="Juan Pérez" />
-                  </div>
-
-                  <div>
-                    <label htmlFor="c-empresa" className={labelCls}>Empresa</label>
-                    <input id="c-empresa" type="text" autoComplete="organization" value={formData.empresa}
-                      onChange={(e) => handleChange("empresa", e.target.value)} className={inputCls} placeholder="Nombre de tu empresa" />
-                  </div>
-
-                  <div>
-                    <label htmlFor="c-email" className={labelCls}>Email</label>
-                    <input id="c-email" type="email" autoComplete="email" value={formData.email}
-                      onChange={(e) => handleChange("email", e.target.value)} required className={inputCls} placeholder="juan@empresa.com" />
-                  </div>
-
-                  <div>
-                    <label htmlFor="c-tel" className={labelCls}>Teléfono</label>
-                    <input id="c-tel" type="tel" autoComplete="tel" value={formData.telefono}
-                      onChange={(e) => handleChange("telefono", e.target.value)} className={inputCls} placeholder="999 999 999" />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label htmlFor="c-msg" className={labelCls}>Mensaje</label>
-                    <textarea id="c-msg" value={formData.mensaje} onChange={(e) => handleChange("mensaje", e.target.value)}
-                      required rows={5} className={`${inputCls} resize-none`} placeholder="Cuéntanos qué necesitas..." />
-                  </div>
-
-                  <div className="flex flex-col gap-3 sm:col-span-2">
-                    <button
-                      type="submit"
-                      disabled={sending || !recaptchaLoaded}
-                      className="w-full rounded-full bg-[#5DADC6] px-6 py-3 font-semibold text-[#101322] shadow-lg shadow-[#5DADC6]/20 transition hover:bg-[#7cc0d6] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {sending ? "Enviando..." : !recaptchaLoaded ? "Cargando..." : "Enviar mensaje"}
-                    </button>
-                    <p className="text-center text-xs text-slate-500">
-                      Protegido por reCAPTCHA ·{" "}
-                      <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-300">Privacidad</a>{" "}
-                      y{" "}
-                      <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-300">Términos</a>
-                    </p>
-                  </div>
-                </form>
-              )}
-            </motion.div>
-          </div>
-        </Container>
-      </main>
-      <SiteFooter />
-      <WhatsAppFloat />
+  const field = (id: Field, label: string, opts: { type?: string; auto?: string; full?: boolean; area?: boolean; required?: boolean } = {}) => (
+    <div className={`lc-field${opts.full ? " full" : ""}${form[id] && valid[id] ? " is-ok" : ""}`}>
+      {opts.area ? (
+        <textarea id={`c-${id}`} value={form[id]} onChange={(e) => set(id, e.target.value)} required={opts.required} placeholder=" " maxLength={1200} />
+      ) : (
+        <input id={`c-${id}`} type={opts.type || "text"} autoComplete={opts.auto} value={form[id]} onChange={(e) => set(id, e.target.value)} required={opts.required} placeholder=" " />
+      )}
+      <label htmlFor={`c-${id}`}>{label}{opts.required ? "" : " (opcional)"}</label>
+      {opts.area ? <span className="lc-count">{form[id].length}/1200</span> : <span className="lc-field__ok"><Tick /></span>}
     </div>
+  );
+
+  return (
+    <>
+      <Nav hasBlog={false} base="/" />
+      <main id="top">
+        <section className="section lc-contact" aria-labelledby="contact-h">
+          <div className="wrap">
+            <div className="lc-contact__head">
+              <span className={`lc-live${openNow ? "" : " is-off"}`}><i />{openNow ? "Estamos atendiendo ahora" : "Fuera de horario: te respondemos el siguiente día hábil"}</span>
+              <h1 id="contact-h">Conversemos sobre tu planilla o tu proyecto</h1>
+              <p>Pide una demo de TDIPLAN, consulta por el outsourcing de planillas o cuéntanos qué software necesitas.</p>
+            </div>
+
+            <div className="lc-contact__grid">
+              <aside className="lc-ways">
+                <a className="lc-way lc-way--wa" href={whatsappLink()} target="_blank" rel="noopener noreferrer">
+                  <span className="lc-way__ic"><Ic d="M20 12a8 8 0 0 1-11.8 7L4 20l1.1-4A8 8 0 1 1 20 12z" /></span>
+                  <span><b>Escríbenos por WhatsApp</b><small>La forma más rápida de hablar con un asesor</small></span>
+                  <span className="lc-way__go"><Arrow /></span>
+                </a>
+                <a className="lc-way" href={`tel:${SITE.phoneE164}`}>
+                  <span className="lc-way__ic"><Ic d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></span>
+                  <span><b>Llámanos</b><small>{SITE.phoneDisplay}</small></span>
+                  <span className="lc-way__go"><Arrow /></span>
+                </a>
+                <a className="lc-way" href={`mailto:${SITE.salesEmail}`}>
+                  <span className="lc-way__ic"><Ic d="M4 6h16v12H4zM4 7l8 6 8-6" /></span>
+                  <span><b>Correo de ventas</b><small>{SITE.salesEmail}</small></span>
+                  <span className="lc-way__go"><Arrow /></span>
+                </a>
+                <div className="lc-hours">
+                  <h2>Horario de atención</h2>
+                  <div><span>Lunes a viernes</span><span>9:00 a. m. – 6:00 p. m.</span></div>
+                  <div><span>Sábados</span><span>9:00 a. m. – 11:00 a. m.</span></div>
+                </div>
+              </aside>
+
+              <div className="lc-form" aria-live="polite">
+                {sent ? (
+                  <div className="lc-done">
+                    <svg viewBox="0 0 72 72" fill="none" stroke="#2fb36b" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="36" cy="36" r="30" />
+                      <path d="M24 37l8 8 16-17" />
+                    </svg>
+                    <h3>¡Mensaje enviado!</h3>
+                    <p>Gracias por escribirnos. Te respondemos pronto por correo o WhatsApp.</p>
+                    <button className="btn btn--secondary" type="button" onClick={() => setSent(false)}>Enviar otro mensaje</button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmit} noValidate>
+                    <h2>Envíanos un mensaje</h2>
+                    <p>Tres pasos y listo. Te respondemos lo antes posible.</p>
+                    <div className="lc-steps" aria-hidden="true">
+                      {progress.map((ok, i) => <i key={i} className={ok ? "is-done" : ""} />)}
+                    </div>
+                    {error && <div className="lc-error" role="alert">{error}</div>}
+
+                    <fieldset className="lc-fieldset">
+                      <legend className="lc-legend">1. ¿Sobre qué quieres hablar?</legend>
+                      <div className="lc-topics">
+                        {TOPICS.map((t) => (
+                          <label className="lc-topic" key={t.id}>
+                            <input type="radio" name="tipo" value={t.id} checked={form.tipo === t.id} onChange={() => set("tipo", t.id)} />
+                            <span><Ic d={t.d} />{t.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+
+                    <fieldset className="lc-fieldset">
+                      <legend className="lc-legend">2. Tus datos</legend>
+                      <div className="lc-fields">
+                        {field("nombre", "Nombre completo", { auto: "name", required: true })}
+                        {field("empresa", "Empresa", { auto: "organization" })}
+                        {field("email", "Correo", { type: "email", auto: "email", required: true })}
+                        {field("telefono", "Teléfono", { type: "tel", auto: "tel" })}
+                      </div>
+                    </fieldset>
+
+                    <fieldset className="lc-fieldset">
+                      <legend className="lc-legend">3. Tu mensaje</legend>
+                      <div className="lc-fields">
+                        {field("mensaje", "Cuéntanos qué necesitas", { area: true, full: true, required: true })}
+                      </div>
+                    </fieldset>
+
+                    <button type="submit" className="btn btn--primary lc-submit" disabled={sending}>
+                      {sending ? (<><span className="lc-spin" />Enviando…</>) : (<>Enviar mensaje<Arrow /></>)}
+                    </button>
+                    <p className="lc-legal">
+                      Tus datos solo se usan para responder tu consulta. Protegido por reCAPTCHA ·{" "}
+                      <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacidad</a> y{" "}
+                      <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">Términos</a>
+                    </p>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <Footer hasBlog={false} base="/" />
+    </>
   );
 }

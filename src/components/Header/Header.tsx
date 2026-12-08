@@ -3,7 +3,6 @@ import { Button } from '../Button';
 import LogoLc from '../../assets/logo/lc-logo-text-left-black.png';
 import LogoLcBlack from '../../assets/logo/lc-logo-black.png';
 import { Link } from 'react-scroll';
-import { Link as LinkHref } from 'react-router-dom';
 import { PhoneIcon } from '@heroicons/react/24/outline';
 import './Header.css';
 import { useToggle } from 'react-use';
@@ -57,9 +56,9 @@ function NavLink({
   return (
     <>
       {redirect ? (
-        <LinkHref to={'/'} className={className}>
+        <a href="/" className={className}>
           {children}
-        </LinkHref>
+        </a>
       ) : (
         <Link
           to={href}
@@ -133,13 +132,13 @@ export function Header({ redirect }: HeaderProps): JSX.Element {
           </nav>
           <div className="hidden lg:flex justify-end">
             {redirect ? (
-              <LinkHref to="/" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
+              <a href="/" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
                 <Button>Contacto</Button>
-              </LinkHref>
+              </a>
             ) : (
-              <LinkHref to="/contact" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
+              <a href="/contact" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
                 <Button>Contacto</Button>
-              </LinkHref>
+              </a>
             )}
           </div>
           <div className="block lg:hidden">
@@ -163,13 +162,13 @@ export function Header({ redirect }: HeaderProps): JSX.Element {
             <Nav redirect={redirect} click={setToggle} />
             {/* Agregar Contacto como NavLink */}
             {redirect ? (
-              <LinkHref to="/" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
+              <a href="/" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
                 Contacto
-              </LinkHref>
+              </a>
             ) : (
-              <LinkHref to="/contact" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
+              <a href="/contact" onClick={setToggle} className="cursor-pointer px-3 py-2 relative after:absolute after:w-0 after:h-[1px] after:bg-black after:left-0 after:top-full hover:after:hover:w-full">
                 Contacto
-              </LinkHref>
+              </a>
             )}
           </nav>
         </div>

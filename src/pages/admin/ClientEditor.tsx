@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { getClientById, createClient, updateClient, type ClientInput } from "../../api/clients";
+import { getClientById, createClient, updateClient, getNextClientOrder, type ClientInput } from "../../api/clients";
 import { supabase } from "../../lib/supabase";
 import { ArrowLeftIcon, PhotoIcon, CloudArrowUpIcon } from "@heroicons/react/24/outline";
 
@@ -148,7 +148,7 @@ export default function ClientEditor() {
       if (isEditing) {
         await updateClient(parseInt(id!), clientData);
       } else {
-        await createClient(clientData);
+        await createClient({ ...clientData, order_index: await getNextClientOrder() });
       }
 
       alert(isEditing ? "Cliente actualizado" : "Cliente creado");
@@ -429,23 +429,9 @@ export default function ClientEditor() {
           />
         </div>
 
-        {/* Orden y Estado */}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Orden de Aparición *
-            </label>
-            <input
-              type="number"
-              value={formData.order_index}
-              onChange={(e) => handleChange("order_index", parseInt(e.target.value))}
-              required
-              min="0"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          <div className="flex items-end">
+        {/* Estado (el orden se cambia con las flechas o arrastrando en la lista de clientes) */}
+        <div>
+          <div className="flex items-center">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"

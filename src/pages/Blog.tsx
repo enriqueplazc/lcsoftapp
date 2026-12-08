@@ -1,26 +1,34 @@
 // src/pages/Blog.tsx - VERSIÓN MEJORADA CON MEJOR DISEÑO
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useSeo } from "../hooks/use-seo";
-import { SiteHeader } from "../sections/Landing/SiteHeader";
-import { SiteFooter } from "../sections/Landing/SiteFooter";
-import { WhatsAppFloat } from "../sections/Landing/WhatsAppFloat";
+import { Nav, Footer, Arrow, DEMO, useKitScripts } from "./Home";
 
-/** Marco de las páginas del blog: cabecera y pie de la web nueva, lectura sobre fondo claro. */
-function BlogShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="landing flex min-h-screen flex-col bg-[#F3F6FF] text-slate-800">
-      <SiteHeader solid />
-      <main className="flex-1 pt-20">{children}</main>
-      <SiteFooter />
-      <WhatsAppFloat />
-    </div>
-  );
-}
-import { EyeIcon, ArrowLeftIcon, ClockIcon } from "@heroicons/react/24/outline";
 import { supabase } from "../lib/supabase";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+
+
+type Related = { id: number; title: string; excerpt: string | null; main_image_url: string | null; published_date: string | null };
+
+/** Marco de las páginas del blog con el menú y el pie de la web nueva. */
+function BlogShell({ children }: { children: React.ReactNode }) {
+  useKitScripts();
+  return (
+    <>
+      <Nav hasBlog base="/" />
+      <main id="top">
+        <section className="section lc-contact lc-post" aria-label="Artículo">
+          <div className="wrap">{children}</div>
+        </section>
+      </main>
+      <Footer hasBlog base="/" />
+    </>
+  );
+}
+
+const Clock = () => (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" /></svg>);
+const Eye = () => (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>);
 
 type DBArticle = {
   id: number;
@@ -58,12 +66,23 @@ function estimateReadingTime(markdown: string): number {
 
 export function Blog() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [article, setArticle] = useState<DBArticle | null>(null);
   const [html, setHtml] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [readingTime, setReadingTime] = useState(0);
+  const [related, setRelated] = useState<Related[]>([]);
+
+  useEffect(() => {
+    supabase
+      .from("articles")
+      .select("id, title, excerpt, main_image_url, published_date")
+      .eq("status", "published")
+      .neq("id", Number(id))
+      .order("published_date", { ascending: false })
+      .limit(3)
+      .then(({ data }) => setRelated((data as Related[]) || []), () => setRelated([]));
+  }, [id]);
   useSeo(article?.title, article?.excerpt ?? undefined, `/blog/${id ?? ""}`);
 
   useEffect(() => {
@@ -132,186 +151,86 @@ export function Blog() {
   if (loading) {
     return (
       <BlogShell>
-        <div className="max-w-4xl mx-auto px-4 py-12 animate-pulse">
-          <div className="bg-gray-300 h-8 w-3/4 mb-4 rounded" />
-          <div className="bg-gray-300 h-4 w-1/2 mb-8 rounded" />
-          <div className="bg-gray-300 w-full aspect-video mb-8 rounded-lg" />
-          <div className="space-y-4">
-            <div className="bg-gray-300 h-4 w-full rounded" />
-            <div className="bg-gray-300 h-4 w-5/6 rounded" />
-            <div className="bg-gray-300 h-4 w-4/6 rounded" />
-          </div>
+        <div className="lc-post__body lc-post__skel" aria-busy="true">
+          <i style={{ width: "40%" }} /><i style={{ width: "85%", height: 48 }} /><i style={{ width: "30%" }} />
+          <i style={{ width: "100%", height: 320, marginTop: 24 }} /><i /><i style={{ width: "80%" }} />
         </div>
       </BlogShell>
     );
   }
 
-  if (err) {
+  if (err || !article) {
     return (
       <BlogShell>
-        <div className="max-w-4xl mx-auto px-4 py-12">
-          <div className="bg-red-50 border border-red-200 rounded-lg p-6">
-            <h1 className="text-2xl font-bold mb-2 text-red-900">Error</h1>
-            <p className="text-red-600">{err}</p>
-            <button
-              onClick={() => navigate("/#blog")}
-              className="mt-4 text-blue-600 hover:underline"
-            >
-              ← Volver al blog
-            </button>
-          </div>
+        <div className="lc-post__body lc-post__err">
+          <h1>No encontramos este artículo</h1>
+          <p>{err ?? "Artículo no disponible."}</p>
+          <a className="btn btn--primary" href="/#blog">Ver todos los artículos<Arrow /></a>
         </div>
       </BlogShell>
     );
   }
 
-  if (!article) {
-    return (
-      <BlogShell>
-        <div className="max-w-4xl mx-auto px-4 py-12">
-          <p>Artículo no disponible.</p>
-        </div>
-      </BlogShell>
-    );
-  }
-
-  const hasAuthor =
-    article.author_firstname ||
-    article.author_lastname ||
-    article.author_position ||
-    article.author_avatar_url;
+  const author = `${article.author_firstname ?? ""} ${article.author_lastname ?? ""}`.trim();
 
   return (
     <BlogShell>
-
-      {/* Container principal con max-width para lectura óptima */}
-      <article className="max-w-4xl mx-auto px-4 py-12">
-        {/* Botón volver */}
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-8 transition"
-        >
-          <ArrowLeftIcon className="w-5 h-5" />
-          <span>Volver</span>
-        </button>
-
-        {/* Título */}
-        <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4 leading-tight">
-          {article.title}
-        </h1>
-
-        {/* Metadata */}
-        <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600 mb-8 pb-8 border-b border-gray-200">
-          <div className="flex items-center gap-2">
-            <ClockIcon className="w-4 h-4" />
-            <span>{readingTime} min de lectura</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <EyeIcon className="w-4 h-4" />
-            <span>{article.views ?? 0} vistas</span>
-          </div>
-          <div>
-            <span>{formatDateISO(article.published_date)}</span>
-          </div>
+      <article className="lc-post__body">
+        <a className="lc-post__back" href="/#blog"><span aria-hidden="true">←</span> Volver al blog</a>
+        <p className="lc-post__date">{formatDateISO(article.published_date)}</p>
+        <h1 className="lc-post__title">{article.title}</h1>
+        {article.excerpt && <p className="lc-post__lead">{article.excerpt}</p>}
+        <div className="lc-post__meta">
+          <span className="lc-post__author">
+            {article.author_avatar_url ? (
+              <img src={article.author_avatar_url} alt="" />
+            ) : (
+              <span className="lc-av">{(author || "LC").split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
+            )}
+            <span><b>{author || "Equipo LC Software"}</b>{article.author_position && <small>{article.author_position}</small>}</span>
+          </span>
+          <span className="lc-post__stats"><span><Clock />{readingTime} min de lectura</span><span><Eye />{article.views ?? 0} vistas</span></span>
         </div>
 
-        {/* Autor */}
-        {hasAuthor && (
-          <div className="flex items-center gap-4 mb-8">
-            {article.author_avatar_url ? (
-              <img
-                src={article.author_avatar_url}
-                alt={`${article.author_firstname ?? ""} ${article.author_lastname ?? ""}`}
-                className="w-12 h-12 rounded-full object-cover"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-white font-bold">
-                {article.author_firstname?.charAt(0) ?? "?"}
-              </div>
-            )}
-            <div>
-              <div className="font-semibold text-gray-900">
-                {article.author_firstname ?? ""} {article.author_lastname ?? ""}
-              </div>
-              {article.author_position && (
-                <div className="text-sm text-gray-600">{article.author_position}</div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Imagen principal - MEJORADA */}
         {article.main_image_url && (
-          <figure className="mb-12">
+          <figure className="lc-post__cover">
             <img
               src={article.main_image_url}
-              alt={article.title}
+              alt=""
               onError={(e) => {
-                // Si la imagen ya no existe (p. ej. estaba en el Supabase antiguo), ocultarla
                 const fig = e.currentTarget.closest("figure");
                 if (fig) (fig as HTMLElement).style.display = "none";
-              }}
-              className="w-full rounded-xl shadow-lg"
-              style={{ 
-                maxHeight: '600px', 
-                objectFit: 'contain',
-                backgroundColor: '#f3f4f6' 
               }}
             />
           </figure>
         )}
 
-        {/* Extracto (si existe) */}
-        {article.excerpt && (
-          <div className="text-xl text-gray-700 leading-relaxed mb-8 p-6 bg-gray-50 rounded-lg border-l-4 border-blue-500">
-            {article.excerpt}
+        <div className="lc-prose" dangerouslySetInnerHTML={{ __html: html }} />
+
+        <aside className="lc-tl-team lc-post__cta">
+          <div>
+            <h2>¿Quieres ver TDIPLAN funcionando?</h2>
+            <p>Te mostramos la planilla, las boletas y PLAME con tus propios casos.</p>
           </div>
-        )}
-
-        {/* Contenido Markdown */}
-        <div
-          className="prose prose-lg prose-blue max-w-none
-            prose-headings:font-bold prose-headings:text-gray-900
-            prose-h1:text-4xl prose-h2:text-3xl prose-h3:text-2xl
-            prose-p:text-gray-700 prose-p:leading-relaxed
-            prose-a:text-blue-600 prose-a:no-underline hover:prose-a:underline
-            prose-strong:text-gray-900 prose-strong:font-semibold
-            prose-code:text-pink-600 prose-code:bg-gray-100 prose-code:px-1 prose-code:rounded
-            prose-pre:bg-gray-900 prose-pre:text-gray-100
-            prose-img:rounded-lg prose-img:shadow-md
-            prose-blockquote:border-l-4 prose-blockquote:border-blue-500 prose-blockquote:bg-blue-50 prose-blockquote:py-2 prose-blockquote:px-4
-            prose-ul:list-disc prose-ol:list-decimal
-            prose-li:text-gray-700
-            prose-table:border-collapse prose-table:w-full
-            prose-th:bg-gray-100 prose-th:p-3 prose-th:text-left
-            prose-td:border prose-td:border-gray-300 prose-td:p-3"
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-
-        {/* Call to action al final */}
-        <div className="mt-16 pt-8 border-t border-gray-200">
-          <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl p-8 text-center">
-            <h3 className="text-2xl font-bold mb-4">¿Te gustó este artículo?</h3>
-            <p className="text-gray-600 mb-6">
-              Suscríbete para recibir más contenido sobre desarrollo y tecnología
-            </p>
-            <button className="px-8 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition">
-              Suscribirse al Newsletter
-            </button>
-          </div>
-        </div>
-
-        {/* Navegación al final */}
-        <div className="mt-12 flex justify-center">
-          <button
-            onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition"
-          >
-            <ArrowLeftIcon className="w-5 h-5" />
-            <span>Volver a los artículos</span>
-          </button>
-        </div>
+          <a className="btn btn--primary btn--xl" href={DEMO} target="_blank" rel="noopener">Pedir una demo<Arrow /></a>
+        </aside>
       </article>
+
+      {related.length > 0 && (
+        <div className="lc-post__more">
+          <h2>Otros artículos</h2>
+          <div className="grid">
+            {related.map((r) => (
+              <a key={r.id} className="card card--open span-4 lc-post__card" href={`/blog/${r.id}`}>
+                <div className="lc-post__thumb"><img src={r.main_image_url || "/og-image.png"} alt="" loading="lazy" onError={(e) => (e.currentTarget.src = "/og-image.png")} /></div>
+                <p className="lc-post__date">{formatDateISO(r.published_date)}</p>
+                <h3>{r.title}</h3>
+                {r.excerpt && <p>{r.excerpt}</p>}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
     </BlogShell>
   );
 }

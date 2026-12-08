@@ -3,6 +3,7 @@ import { RouterProvider, createBrowserRouter, Navigate } from 'react-router-dom'
 import { Home } from './pages';
 import { Blog } from './pages/Blog';
 import { Contacto } from './pages/Contact';
+import { Talleres } from './pages/Talleres';
 import AdminLogin from './pages/AdminLogin';
 import { ProtectedRoute } from './middleware/ProtectedRoute';
 import { AdminLayout } from './layouts/AdminLayout';
@@ -16,8 +17,10 @@ export const Router = () => {
   const router = createBrowserRouter([
     // ── Sitio público ──────────────────────────────
     { path: '/', element: <Home /> },
+    { path: '/index.html', element: <Home /> },
     { path: '/blog/:id', element: <Blog /> },
     { path: '/contact', element: <Contacto /> },
+    { path: '/talleres', element: <Talleres /> },
 
     // ── Auth ───────────────────────────────────────
     { path: '/login', element: <AdminLogin /> },

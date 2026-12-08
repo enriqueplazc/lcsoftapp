@@ -143,17 +143,24 @@ export async function permanentDeleteClient(id: number) {
  * Reordenar clientes (actualizar order_index)
  */
 export async function reorderClients(clientIds: number[]) {
-  const updates = clientIds.map((id, index) => ({
-    id,
-    order_index: index + 1,
-  }));
+  const results = await Promise.all(
+    clientIds.map((id, index) =>
+      supabase.from("clients").update({ order_index: index + 1 }).eq("id", id),
+    ),
+  );
+  const failed = results.find((r) => r.error);
+  if (failed?.error) throw failed.error;
+}
 
-  for (const update of updates) {
-    await supabase
-      .from("clients")
-      .update({ order_index: update.order_index })
-      .eq("id", update.id);
-  }
+/** Siguiente posición libre (para clientes nuevos: van al final). */
+export async function getNextClientOrder() {
+  const { data, error } = await supabase
+    .from("clients")
+    .select("order_index")
+    .order("order_index", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return ((data?.[0]?.order_index as number | undefined) ?? 0) + 1;
 }
 
 /**

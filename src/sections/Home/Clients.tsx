@@ -1,6 +1,6 @@
 // src/sections/Home/Clients.tsx - Carrusel continuo "Empresas que confían" + modal con protección
-import { Element } from "react-scroll";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { getActiveClients, type Client } from "../../api/clients";
@@ -22,7 +22,7 @@ function obfuscateEmail(tld: string | null | undefined): string {
   return `***@***.${tld || "***"}`;
 }
 
-const DEFAULT_GRADIENT = "from-[#542DA0] to-[#8887E8]";
+const DEFAULT_GRADIENT = "from-[#101322] to-[#5DADC6]";
 
 /**
  * Convierte "from-[#06b6d4] to-[#0ea5e9]" en un degradado CSS real.
@@ -32,18 +32,8 @@ const DEFAULT_GRADIENT = "from-[#542DA0] to-[#8887E8]";
  */
 function gradientCss(cls: string | null | undefined, angle = 90): string {
   const colors = (cls || DEFAULT_GRADIENT).match(/#[0-9a-fA-F]{3,8}/g) ?? [];
-  const [from, to] = colors.length >= 2 ? colors : ["#542DA0", "#8887E8"];
+  const [from, to] = colors.length >= 2 ? colors : ["#101322", "#5DADC6"];
   return `linear-gradient(${angle}deg, ${from}, ${to})`;
-}
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((w) => /^[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(w) && w.length > 2)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
 }
 
 /**
@@ -65,20 +55,14 @@ function ClientLogo({
 
   if (!client.logo_url || failed) {
     return (
-      <span
-        className={`font-extrabold tracking-tight bg-clip-text text-transparent ${initialsClass}`}
-        style={{ backgroundImage: gradientCss(client.gradient_class) }}
-        aria-label={client.name}
-      >
-        {initialsOf(client.name) || "🏢"}
-      </span>
+      <span className={initialsClass}>{client.name}</span>
     );
   }
 
   return (
     <img
       src={client.logo_url}
-      alt={`${client.name} logo`}
+      alt={client.name}
       className={className}
       loading="lazy"
       draggable={false}
@@ -87,75 +71,163 @@ function ClientLogo({
   );
 }
 
-/** Una fila del carrusel infinito. Se duplica la lista para que el bucle no tenga cortes. */
-function MarqueeRow({
-  items,
-  reverse = false,
-  onSelect,
-}: {
-  items: Client[];
-  reverse?: boolean;
-  onSelect: (id: number) => void;
-}) {
-  // Repetimos hasta tener suficientes logos para cubrir pantallas anchas
-  const base = items.length < 6 ? [...items, ...items, ...items] : items;
-  const loop = [...base, ...base];
-  const duration = Math.max(25, base.length * 4); // segundos por vuelta
+
+/**
+ * Carrusel 3D en anillo: los logos giran en un cilindro. Se puede arrastrar (con inercia),
+ * se frena al pasar el ratón y un clic sin arrastre abre el modal del cliente.
+ * Los logos de frente se ven a color; los de los lados, más pequeños y en gris.
+ */
+function ClientRing({ list, onOpen }: { list: Client[]; onOpen: (id: number) => void }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [radius, setRadius] = useState(640);
+  const n = list.length;
+  const step = 360 / n;
+
+  // radio según el ancho de la tarjeta (CSS --card-w) para que no se monten
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const measure = () => {
+      const w = parseFloat(getComputedStyle(el).getPropertyValue("--card-w")) || 200;
+      const gap = w * 0.14;
+      setRadius(Math.round((n * (w + gap)) / (2 * Math.PI)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [n]);
+
+  useEffect(() => {
+    const el = stage.current, tr = track.current;
+    if (!el || !tr) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const cards = Array.from(tr.children) as HTMLElement[];
+    let angle = 0, vel = 0, auto = reduce ? 0 : -0.09, hover = false, visible = true;
+    let drag: { x: number; a: number; t: number; moved: boolean } | null = null;
+    let lastX = 0, lastT = 0, raf = 0;
+
+    const paint = () => {
+      tr.style.transform = `translateZ(${-radius}px) rotateX(-6deg) rotateY(${angle}deg)`;
+      cards.forEach((c, i) => {
+        const a = ((((i * step + angle) % 360) + 540) % 360) - 180; // -180..180, 0 = de frente
+        const f = Math.max(0, Math.cos((a * Math.PI) / 180)); // 1 de frente, 0 de lado
+        c.style.setProperty("--f", f.toFixed(3));
+        c.classList.toggle("is-front", Math.abs(a) < step / 2);
+      });
+    };
+    const tick = () => {
+      if (visible) {
+        if (!drag) {
+          const target = hover ? auto * 0.15 : auto;
+          vel += (target - vel) * 0.04;
+          angle += vel;
+        }
+        paint();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    io.observe(el);
+
+    const down = (e: PointerEvent) => {
+      drag = { x: e.clientX, a: angle, t: performance.now(), moved: false };
+      lastX = e.clientX; lastT = performance.now();
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 6 && !drag.moved) { drag.moved = true; el.setPointerCapture(e.pointerId); el.classList.add("is-drag"); }
+      if (drag.moved) {
+        angle = drag.a + dx * 0.18;
+        const now = performance.now();
+        vel = ((e.clientX - lastX) * 0.18) / Math.max(1, (now - lastT) / 16.7);
+        lastX = e.clientX; lastT = now;
+      }
+    };
+    const up = (e: PointerEvent) => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      el.classList.remove("is-drag");
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      if (!moved) {
+        const card = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
+        if (card) onOpen(Number(card.dataset.id));
+      }
+    };
+    const enter = () => (hover = true), leave = () => (hover = false);
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerenter", enter);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      cancelAnimationFrame(raf); io.disconnect();
+      el.removeEventListener("pointerdown", down); el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up);
+      el.removeEventListener("pointerenter", enter); el.removeEventListener("pointerleave", leave);
+    };
+  }, [radius, step, onOpen, n]);
 
   return (
-    <div className="lc-marquee group relative overflow-hidden py-3">
-      <div
-        className={`lc-marquee-track flex w-max gap-6 ${reverse ? "lc-marquee-reverse" : ""}`}
-        style={{ animationDuration: `${duration}s` }}
-      >
-        {loop.map((c, idx) => (
-          <button
-            key={`${c.id}-${idx}`}
-            type="button"
-            onClick={() => onSelect(c.id)}
-            aria-hidden={idx >= base.length ? true : undefined}
-            tabIndex={idx >= base.length ? -1 : 0}
-            title={`Ver ${c.name}`}
-            className="shrink-0 w-56 sm:w-64 rounded-2xl text-left shadow-lg transition-transform duration-300 hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-white/60"
-            // La franja de color se pinta como fondo de la propia tarjeta:
-            // así respeta las esquinas redondeadas sin bordes blancos.
-            style={{
-              backgroundColor: "#fff",
-              backgroundImage: gradientCss(c.gradient_class),
-              backgroundSize: "100% 6px",
-              backgroundRepeat: "no-repeat",
-            }}
-          >
-            <span className="flex h-32 sm:h-36 items-center justify-center px-6 pt-5">
-              <ClientLogo client={c} className="max-h-20 sm:max-h-24 max-w-full w-auto object-contain" />
-            </span>
-            <span className="block border-t border-gray-100 px-4 py-3">
-              <span className="block truncate text-sm font-semibold text-gray-900">{c.name}</span>
-              <span className="block truncate text-xs text-gray-500">{c.sector}</span>
-            </span>
-          </button>
-        ))}
+    <div className="lc-ring-wrap">
+      <div className="lc-ring" ref={stage} aria-label="Logos de nuestros clientes. Arrastra para girar.">
+        <div className="lc-ring__track" ref={track}>
+          {list.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              data-id={c.id}
+              className="lc-ring__card"
+              style={{ transform: `rotateY(${i * step}deg) translateZ(${radius}px)` }}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen(c.id))}
+              aria-label={`Ver el proyecto de ${c.name}`}
+            >
+              <ClientLogo client={c} initialsClass="" />
+            </button>
+          ))}
+        </div>
+        <div className="lc-ring__floor" aria-hidden="true" />
       </div>
+      <p className="lc-ring__note">Trabajamos con constructoras, consultoras y empresas de distintos rubros, en planillas y en software a medida. Estas son algunas de ellas.</p>
     </div>
   );
 }
 
-const MARQUEE_CSS = `
-@keyframes lc-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.lc-marquee-track { animation: lc-marquee linear infinite; }
-.lc-marquee-reverse { animation-direction: reverse; }
-.lc-marquee:hover .lc-marquee-track,
-.lc-marquee:focus-within .lc-marquee-track { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) {
-  .lc-marquee { overflow-x: auto; }
-  .lc-marquee-track { animation: none; }
-}
-`;
+/** Logos locales (public/logos): se ven al instante y sirven de respaldo si Supabase no responde. */
+const FALLBACK_CLIENTS: Client[] = [
+  { id: -1, name: "China Geshouba Group", logo_url: "/logos/geshouba.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -2, name: "Sinohydro Corporation", logo_url: "/logos/sinohydro.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -3, name: "Consorcio Saneamiento Collique II", logo_url: "/logos/collique.png", sector: "Construcción Civil", blurb: "TDIPLAN v5.0 + Aplicación de Almacén de Obras TDIALM v5.0" },
+  { id: -4, name: "Ferralia Perú SAC", logo_url: "/logos/ferralia.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -5, name: "Constructora Málaga Hnos.", logo_url: "/logos/malaga.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -6, name: "Ersindustries Perú SAC", logo_url: "/logos/ersindustries.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -7, name: "EOM Grupo", logo_url: "/logos/eom.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -8, name: "Aceros y Concretos S.A.C.", logo_url: "/logos/aceros-concretos.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -9, name: "EB Consorcio Gestor", logo_url: "/logos/eb-consorcio.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -10, name: "URCI Consultores S.L.", logo_url: "/logos/urci.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General TDIPLAN v5.0" },
+  { id: -11, name: "Jagui Sac Contratistas", logo_url: "/logos/jagui.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -12, name: "Echeverría Izquierdo Montajes", logo_url: "/logos/echeverria.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Construcción Civil TDIPLAN v5.0" },
+  { id: -13, name: "Consorcio Pissano SAC", logo_url: "/logos/pissano.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Construcción Civil TDIPLAN v5.0" },
+  { id: -14, name: "BPS Asesores y Consultores", logo_url: "/logos/bps.png", sector: "Consultoría Contable", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -15, name: "Terramove SAC", logo_url: "/logos/terramove.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -16, name: "Enrique Matellini Vidal Ings.", logo_url: "/logos/matellini.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -17, name: "Avanza Tecnología y Serv SAC", logo_url: "/logos/avanza.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -18, name: "CORBUS Edificaciones SAC", logo_url: "/logos/corbus.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+  { id: -19, name: "Macontra Mineria y Construcción", logo_url: "/logos/macontra.png", sector: "Construcción Civil", blurb: "Aplicación de Planillas de Régimen General y Construcción Civil TDIPLAN v5.0" },
+].map((c) => ({
+  ...c, details: null, url: null, gradient_class: DEFAULT_GRADIENT, order_index: -c.id, is_active: true,
+  contact_name: null, contact_position: null, contact_phone: null, contact_email: null, has_contact: false,
+  created_at: "", updated_at: "",
+}));
 
 export const Clients = () => {
   const [openId, setOpenId] = useState<number | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // Estado de verificación
   const [verifying, setVerifying] = useState(false);
@@ -199,16 +271,11 @@ export const Clients = () => {
     } catch (error) {
       console.error("Error cargando clientes:", error);
     } finally {
-      setLoading(false);
     }
   }
 
-  // Con muchos clientes, dos filas en sentidos opuestos
-  const rows = useMemo(() => {
-    if (clients.length < 8) return [clients];
-    const half = Math.ceil(clients.length / 2);
-    return [clients.slice(0, half), clients.slice(half)];
-  }, [clients]);
+  // Mientras carga Supabase (o si falla) se muestran los logos locales
+  const list = clients.length ? clients : FALLBACK_CLIENTS;
 
   // Función para revelar contacto con reCAPTCHA
   async function revealContact(clientId: number) {
@@ -270,39 +337,10 @@ export const Clients = () => {
   }
 
   return (
-    <Element name="clients">
-      <style>{MARQUEE_CSS}</style>
-      <section aria-labelledby="clientes-titulo" className="py-16 sm:py-20">
-        <div className="content m-auto">
-          <div className="text-center text-alabasters">
-            <h2 id="clientes-titulo" className="text-white text-3xl sm:text-4xl font-semibold tracking-tight">Empresas que confían en nosotros</h2>
-            <p className="mt-4 mb-12 max-w-[60em] w-[100%] m-auto text-slate-400">
-              Confían en nosotros para diseñar, integrar y operar soluciones críticas de negocio.
-            </p>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center h-48">
-            <div className="text-white/70">Cargando clientes...</div>
-          </div>
-        ) : clients.length === 0 ? (
-          <div className="text-center text-white/70 py-12">
-            No hay clientes disponibles en este momento.
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {rows.map((row, i) => (
-              <MarqueeRow key={i} items={row} reverse={i % 2 === 1} onSelect={setOpenId} />
-            ))}
-            <p className="text-center text-sm text-white/50 pt-4">
-              Haz clic en cualquier empresa para ver el proyecto
-            </p>
-          </div>
-        )}
-      </section>
-
+    <>
+      <ClientRing list={list} onOpen={setOpenId} />
       {/* MODAL CON PROTECCIÓN */}
+      {createPortal(
       <AnimatePresence>
         {openId !== null && (
           <motion.div
@@ -310,7 +348,7 @@ export const Clients = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4"
+            className="fixed inset-0 bg-black/60 z-[1000] flex justify-center items-center p-4"
             onClick={closeModal}
           >
             <motion.div
@@ -324,7 +362,7 @@ export const Clients = () => {
               aria-modal="true"
             >
               {(() => {
-                const c = clients.find((x) => x.id === openId);
+                const c = list.find((x) => x.id === openId);
                 if (!c) return null;
 
                 return (
@@ -422,8 +460,8 @@ export const Clients = () => {
 
                               {c.contact_email_tld && (
                                 <div className="flex items-start gap-3">
-                                  <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
-                                    <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <div className="w-10 h-10 rounded-full bg-sky-100 flex items-center justify-center flex-shrink-0">
+                                    <svg className="w-5 h-5 text-sky-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                                     </svg>
                                   </div>
@@ -438,7 +476,7 @@ export const Clients = () => {
                               <button
                                 onClick={() => revealContact(c.id)}
                                 disabled={verifying || !recaptchaLoaded}
-                                className="w-full mt-4 py-3 px-6 bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold rounded-lg hover:from-blue-700 hover:to-purple-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg flex items-center justify-center gap-2"
+                                className="w-full mt-4 py-3 px-6 bg-[#101322] text-white font-semibold rounded-lg hover:bg-[#23283d] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg flex items-center justify-center gap-2"
                               >
                                 {verifying ? (
                                   <>
@@ -513,8 +551,8 @@ export const Clients = () => {
 
                               {revealedContact?.email && (
                                 <div className="flex items-start gap-3">
-                                  <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
-                                    <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <div className="w-10 h-10 rounded-full bg-sky-100 flex items-center justify-center flex-shrink-0">
+                                    <svg className="w-5 h-5 text-sky-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                                     </svg>
                                   </div>
@@ -556,7 +594,8 @@ export const Clients = () => {
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
-    </Element>
+      </AnimatePresence>,
+      document.body)}
+    </>
   );
 };

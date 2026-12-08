@@ -14,7 +14,7 @@
   display: none !important;
 }
 
-body {
+html:not(.lc-home) body {
   font-family: 'Roboto', sans-serif;
   font-weight: 300;
   font-style: normal;
@@ -134,7 +134,7 @@ body {
   overflow: hidden;
 }
 /* ===== Home renovada ===== */
-html {
+html:not(.lc-home) {
   scroll-behavior: smooth;
 }
 .landing {
