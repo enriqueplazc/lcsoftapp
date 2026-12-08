@@ -5,6 +5,8 @@ export default {
     "index.html",
     "node_modules/flowbite-react/lib/esm/**/*.js",
   ],
+  // La portada usa clases del sistema de diseño (start-7, span-6...): que Tailwind no las toque.
+  blocklist: Array.from({ length: 13 }, (_, i) => `start-${i}`).concat(Array.from({ length: 13 }, (_, i) => `end-${i}`)),
   theme: {
     extend: {
       colors: {

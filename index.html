@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="es-PE">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>LC Software &amp; Consultoría</title>
-    <meta name="description" content="Software de planillas TDIPLAN para Régimen General y Construcción Civil, outsourcing de planillas y desarrollo de software a medida en Perú desde 2011." />
+    <meta name="description" content="Soluciones para gestionar nóminas y almacenes de constructoras, mineras y más, integradas con SAP, Business Central, Navision y cualquier software contable. Outsourcing y desarrollo de software a medida en Perú." />
     <link rel="canonical" href="https://lcsoft.pe/" />
     <meta name="robots" content="index, follow" />
-    <meta name="theme-color" content="#101322" />
+    <meta name="theme-color" content="#f3f6ff" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -55,11 +55,37 @@
       }
     </script>
 
+    <meta name="site-kind" content="software" />
+    <meta name="page-type" content="software" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@300;400&display=swap" rel="stylesheet" />
+
   </head>
-  <body class="text-mine-shaft">
+  <body>
+    <!-- Portada (/): sistema de diseño de public/kit. Solo se carga en la portada para no tocar
+         el panel de administración, el blog ni el formulario de contacto. -->
+    <script>
+      (function () {
+        if (['/', '/index.html', '/contact', '/contact/', '/talleres', '/talleres/'].indexOf(location.pathname) < 0 && location.pathname.indexOf('/blog/') !== 0) return;
+        var d = document, h = d.documentElement, head = d.head;
+        h.setAttribute('data-type', 'software');
+        h.setAttribute('data-radius', 'soft');
+        h.setAttribute('data-buttons', 'solid');
+        h.setAttribute('data-ground', 'sky');
+        h.setAttribute('data-motion', '');
+        h.classList.add('lc-home');
+        function css(href) { var l = d.createElement('link'); l.rel = 'stylesheet'; l.href = href; head.appendChild(l); }
+        css('https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap');
+        ['/kit/system.css', '/kit/motion/motion.css', '/kit/backgrounds/backgrounds.css', '/kit/layout/layout.css', '/kit/diagrams/diagram.css', '/kit/lc-page.css', '/kit/lc-extra.css'].forEach(css);
+        var st = d.createElement('style');
+        st.textContent = ':root{--p-bg:#f3f6ff;--p-surface:#e6ecf7;--p-ink:#101322;--p-muted:#4a4f5f;--p-accent:#3f97b3;--p-accent-ink:#101322;--p-action:#3f97b3;--p-action-ink:#101322;--p-inv-bg:#101322;--p-inv-surface:#1c202f;--p-inv-ink:#f3f6ff;--p-inv-muted:#9397a4;--p-inv-accent:#5dadc6;--p-inv-accent-ink:#101322;--p-inv-action:#5dadc6;--p-inv-action-ink:#101322;--font-display:"Host Grotesk",system-ui,sans-serif;--font-text:"Host Grotesk",system-ui,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;--display-weight:500;--display-tracking:-0.035em;--display-tracking-xl:-0.04em;--ly-scale:1.04}';
+        head.appendChild(st);
+        h.classList.add('m-enter');
+        setTimeout(function () { h.classList.add('m-enter-done'); }, 700);
+        var b = d.createElement('script'); b.src = '/kit/backgrounds/backgrounds.js'; head.appendChild(b);
+      })();
+    </script>
     <noscript>LC Software &amp; Consultoría: software de planillas TDIPLAN y desarrollo de software a medida en Perú. Escríbenos a elazaro@lcsoft.pe o al +51 939 831 937.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
